@@ -22,6 +22,8 @@ data/
 *.sqlite3
 *.csv
 *.xlsx
+# ...except the fake sample data shipped with the project
+!examples/sample_clients.csv
 
 # Internal documents
 docs/

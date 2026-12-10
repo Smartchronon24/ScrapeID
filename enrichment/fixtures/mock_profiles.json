@@ -1,0 +1,55 @@
+[
+  {
+    "match_on": ["asha.verma@example.com", "+919800000001"],
+    "likelihood": 9,
+    "profile": {
+      "job_title": "Data Analyst",
+      "company": "Example Analytics Pvt Ltd",
+      "industry": "Information Technology",
+      "skills": ["sql", "python", "power bi", "excel"],
+      "education": ["Example Institute of Technology (B.Tech, Computer Science)"],
+      "linkedin_url": "https://linkedin.com/in/asha-verma-example",
+      "location": "Chennai, Tamil Nadu, India"
+    },
+    "internal_notes": "fields outside KEEP_FIELDS are dropped by minimisation"
+  },
+  {
+    "match_on": ["rahul.mehta@example.com"],
+    "likelihood": 7,
+    "profile": {
+      "job_title": "Embedded Systems Engineer",
+      "company": "Sample Devices Ltd",
+      "industry": "Electronics",
+      "skills": ["c", "embedded c", "esp32", "rtos"],
+      "education": ["Sample University (B.E., Electronics)"],
+      "linkedin_url": "https://linkedin.com/in/rahul-mehta-example",
+      "location": "Bengaluru, Karnataka, India"
+    }
+  },
+  {
+    "match_on": ["priya.nair@example.com", "+919800000003"],
+    "likelihood": 8,
+    "profile": {
+      "job_title": "Marketing Executive",
+      "company": "Demo Retail Co",
+      "industry": "Retail",
+      "skills": ["digital marketing", "seo", "canva"],
+      "education": [],
+      "linkedin_url": null,
+      "location": "Kochi, Kerala, India"
+    }
+  },
+  {
+    "match_on": ["weak.match@example.com"],
+    "likelihood": 3,
+    "profile": {
+      "job_title": "Unknown",
+      "company": null,
+      "industry": null,
+      "skills": [],
+      "education": [],
+      "linkedin_url": null,
+      "location": null
+    }
+  }
+]

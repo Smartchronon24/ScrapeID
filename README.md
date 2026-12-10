@@ -96,6 +96,56 @@ Run `python main.py --help` for all options.
 
 Results are saved as JSON in `OUTPUT_DIR`, containing the selected candidate, its match details, and the scraped profile content.
 
+## Enrichment pipeline (new)
+
+The `enrichment/` package is the replacement for discovery and scraping. It takes consented contacts (name, email, phone, city), looks them up with a licensed data provider, and saves a minimised record as JSON.
+
+```
+input (CLI / CSV) → normalise → consent check → cache + credit cap → provider adapter → minimise → JSON + audit log
+                                                                      mock | PDL | Apollo.io
+```
+
+| Module | Responsibility |
+|---|---|
+| `ingest.py` | Read contacts from CSV (`name,email,phone,city,consent[,age\|minor]`) |
+| `normalize.py` | Clean names, lowercase emails, phones to E.164 (`+91…`), hashed contact keys |
+| `providers/` | One adapter per provider behind a common interface: `mock.py`, `pdl.py`, `apollo.py` |
+| `safeguards.py` | Lookup cache (never pay twice) and monthly credit ledger |
+| `pipeline.py` | Runs the stages; skips invalid, non-consented and under-18 contacts |
+| `storage.py` | One JSON file per contact + JSON Lines audit log (hashed keys only) |
+| `report.py` | Match rate, field coverage and cost per useful record |
+
+### Usage
+
+```bash
+# One person (consent must be confirmed explicitly)
+python -m enrichment --name "Asha Verma" --email asha.verma@example.com --city Chennai --consent
+
+# A list; check the cost first, then run
+python -m enrichment --csv examples/sample_clients.csv --dry-run
+python -m enrichment --csv examples/sample_clients.csv --monthly-fee 100 --report-json data/pilot.json
+```
+
+Output goes to `data/enriched/<key>.json`; cache, credit ledger and audit log go to `data/state/` (both git-ignored).
+
+### Switching to a real provider
+
+1. Add the key to `.env`: `PDL_API_KEY=...` or `APOLLO_API_KEY=...`
+2. Set `ENRICHMENT_PROVIDER=pdl` (or `apollo`), or pass `--provider pdl`
+3. Keep `MONTHLY_CREDIT_CAP` low and run a pilot with `--keep-raw` on ~100 contacts
+4. Compare the stored raw responses with the field mapping in `providers/pdl.py` / `providers/apollo.py` and adjust if needed
+
+Until then the `mock` provider returns fake records from `enrichment/fixtures/mock_profiles.json`.
+
+### Tests
+
+```bash
+pip install -e ".[test]"
+python -m pytest
+```
+
+The tests run offline. PDL and Apollo adapters are tested against simulated HTTP responses (`tests/fixtures/`), covering matches, not-found, auth and quota errors, rate-limit retries and field mapping.
+
 ## Security and data handling
 
 - **Never commit secrets.** `.env`, browser session files in `.auth/`, and everything in `data/` are excluded by `.gitignore`. Only `.env.example` (with empty values) is tracked.
@@ -106,11 +156,7 @@ Results are saved as JSON in `OUTPUT_DIR`, containing the selected candidate, it
 
 This prototype automates searching and scraping LinkedIn. Automated scraping is prohibited by LinkedIn's User Agreement, and profiling individuals without their consent can conflict with data-protection law, including India's Digital Personal Data Protection Act, 2023. The code is kept for reference only and is **not intended for production use**.
 
-The project's next version replaces discovery and scraping with:
-
-1. Consent-checked client lists as input
-2. A provider adapter for licensed enrichment APIs (mock → People Data Labs / Apollo.io)
-3. Minimised JSON / database output with an audit log
+The [enrichment pipeline](#enrichment-pipeline-new) replaces discovery and scraping with consent-checked input, licensed provider APIs, and minimised output with an audit log.
 
 ## License
 

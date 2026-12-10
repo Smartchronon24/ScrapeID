@@ -18,9 +18,19 @@ dependencies = [
     "firecrawl-py>=0.0.8",
 ]
 
+[project.optional-dependencies]
+test = ["pytest>=8.0"]
+
 [tool.setuptools]
 py-modules = ["main"]
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["config*", "core*", "engines*", "utils*"]
+include = ["config*", "core*", "engines*", "utils*", "enrichment*"]
+
+[tool.setuptools.package-data]
+enrichment = ["fixtures/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

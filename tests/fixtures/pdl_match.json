@@ -1,0 +1,30 @@
+{
+  "status": 200,
+  "likelihood": 8,
+  "data": {
+    "id": "fake-pdl-id-001",
+    "full_name": "asha verma",
+    "first_name": "asha",
+    "last_name": "verma",
+    "job_title": "data analyst",
+    "job_company_name": "example analytics pvt ltd",
+    "job_company_industry": "information technology and services",
+    "industry": "information technology and services",
+    "skills": ["sql", "python", "power bi"],
+    "education": [
+      {
+        "school": {"name": "example institute of technology", "type": "post-secondary institution"},
+        "degrees": ["bachelors"],
+        "majors": ["computer science"],
+        "start_date": "2017",
+        "end_date": "2021"
+      }
+    ],
+    "linkedin_url": "linkedin.com/in/asha-verma-example",
+    "location_name": "chennai, tamil nadu, india",
+    "personal_emails": true,
+    "mobile_phone": true,
+    "birth_year": 1999,
+    "interests": ["data science", "travel"]
+  }
+}

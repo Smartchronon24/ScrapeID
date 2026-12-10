@@ -1,0 +1,9 @@
+name,email,phone,city,consent,age
+Asha Verma,asha.verma@example.com,9800000001,Chennai,yes,25
+Rahul Mehta,rahul.mehta@example.com,,Bengaluru,yes,31
+Priya Nair,,98000 00003,Kochi,yes,28
+Not In Fixtures,unknown@example.com,,Delhi,yes,40
+Weak Match,weak.match@example.com,,Pune,yes,22
+Young Learner,young@example.com,,Hyderabad,yes,16
+Did Not Agree,noconsent@example.com,,Mumbai,no,35
+Bad Data,not-an-email,123,Kolkata,yes,30
