@@ -16,6 +16,16 @@ def load_fixture(name: str) -> dict:
     return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
 
 
+@pytest.fixture(autouse=True)
+def _no_real_api_keys(monkeypatch):
+    """Tests must never pick up a real key from the environment and call a live API."""
+    import os
+
+    for name in list(os.environ):
+        if name.endswith("_API_KEY"):
+            monkeypatch.delenv(name, raising=False)
+
+
 @pytest.fixture
 def settings(tmp_path: Path) -> EnrichmentSettings:
     """Isolated settings: never reads the real .env, writes only to tmp_path."""

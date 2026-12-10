@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 # Results that may change over time and are retried after NOT_FOUND_RETRY_DAYS.
-RETRYABLE_STATUSES = {"not_found", "low_confidence"}
+RETRYABLE_STATUSES = {"not_found", "low_confidence", "incomplete"}
 
 
 class StateFileError(RuntimeError):
@@ -70,6 +70,17 @@ class LookupCache:
                 if age >= self._retry:
                     continue
             return entry
+        return None
+
+    def lookup_match_from_other_provider(self, keys: list[str]) -> tuple[str, dict[str, Any]] | None:
+        """Find a successful match for any of the keys made by a different provider."""
+        for provider, entries in self._all.items():
+            if provider == self._provider or not isinstance(entries, dict):
+                continue
+            for key in keys:
+                entry = entries.get(key)
+                if entry is not None and entry.get("status") == "matched":
+                    return provider, entry
         return None
 
     def has(self, keys: list[str] | str) -> bool:

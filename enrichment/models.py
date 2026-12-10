@@ -31,6 +31,7 @@ class EnrichmentStatus(str, Enum):
     MATCHED = "matched"
     NOT_FOUND = "not_found"
     LOW_CONFIDENCE = "low_confidence"
+    INCOMPLETE = "incomplete"  # matched, but missing REQUIRED_FIELDS; retried later
     INVALID_REQUEST = "invalid_request"  # provider rejected the input; not retried, no charge
     ERROR = "error"  # temporary failure; retried on the next run
 
@@ -63,9 +64,13 @@ class EnrichmentResult(BaseModel):
     error: str | None = None
 
 
-class EnrichmentRecord(BaseModel):
-    """What the pipeline stores for one contact (JSON file + audit log)."""
+SCHEMA_VERSION = 1
 
+
+class EnrichmentRecord(BaseModel):
+    """What the pipeline stores for one contact. Same shape for every provider."""
+
+    schema_version: int = SCHEMA_VERSION
     id: str
     input: Contact
     provider: str

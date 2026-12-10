@@ -49,7 +49,7 @@ ScrapeID/
 │   ├── urls.py              # Profile URL validation and normalisation
 │   └── xray.py              # Google X-Ray query builder
 ├── enrichment/              # New consent-based enrichment pipeline (python -m enrichment)
-│   ├── providers/           # mock, PDL and Apollo.io adapters
+│   ├── providers/           # Pluggable adapters (mock, pdl, apollo) + _template.py
 │   └── fixtures/            # Fake records for the mock provider
 ├── examples/
 │   └── sample_clients.csv   # Fake sample input
@@ -106,17 +106,18 @@ Results are saved as JSON in `OUTPUT_DIR`, containing the selected candidate, it
 The `enrichment/` package is the replacement for discovery and scraping. It takes consented contacts (name, email, phone, city), looks them up with a licensed data provider, and saves a minimised record as JSON.
 
 ```
-input (CLI / CSV) → normalise → de-duplicate → consent check → cache + credit cap → provider adapter → minimise → JSON + audit log
-                                                                                    mock | PDL | Apollo.io
+input (CLI / CSV) → normalise → de-duplicate → consent check → cache + credit cap → provider adapter → quality rules → minimise → JSON + audit log
+                                                                                    (pluggable: mock | pdl | apollo | …)
 ```
 
 | Module | Responsibility |
 |---|---|
 | `ingest.py` | Read contacts from CSV; accepts common header variants; refuses files without a consent column |
 | `normalize.py` | Clean names, emails and phones (E.164, `+91…`); hashed keys for email and phone |
-| `providers/` | One adapter per provider behind a common interface: `mock.py`, `pdl.py`, `apollo.py` |
+| `providers/` | One adapter per provider behind a common interface, discovered automatically: `mock.py`, `pdl.py`, `apollo.py` |
+| `providers/registry.py` | Finds adapters and builds the one named by `ENRICHMENT_PROVIDER` |
 | `safeguards.py` | Lookup cache and monthly credit ledger, both kept separately per provider |
-| `pipeline.py` | Runs the stages; skips invalid, duplicate, non-consented and under-18 contacts |
+| `pipeline.py` | Runs the stages; skips invalid, duplicate, non-consented and under-18 contacts; applies `MIN_CONFIDENCE` and `REQUIRED_FIELDS` the same way for every provider |
 | `storage.py` | One JSON file per contact in a folder per provider + JSON Lines audit log (hashed keys only) |
 | `report.py` | Match rate, field coverage and cost per useful record |
 
@@ -134,7 +135,7 @@ python -m enrichment --csv examples/sample_clients.csv --monthly-fee 100 --repor
 | Exit code | Meaning |
 |---|---|
 | `0` | Run finished (including stopping at the monthly credit cap) |
-| `2` | Usage or input problem: bad arguments, CSV format, missing API key, invalid setting, corrupted state file |
+| `2` | Usage or input problem: bad arguments, unknown provider, CSV format, missing API key, invalid setting, corrupted state file |
 | `3` | Stopped by the provider account: invalid key / plan (401, 403) or out of credits (402) |
 
 ### CSV input
@@ -163,8 +164,9 @@ Everything under `data/` is git-ignored.
 |---|---|
 | Same person twice in one file (also with different case) | Looked up once; the rest are counted as duplicates |
 | Person seen before by email, now only by phone (or vice versa) | Served from cache; no new charge |
-| Contact looked up before with this provider | Served from cache. `not_found` and `low_confidence` are retried after `NOT_FOUND_RETRY_DAYS` (90) |
-| Switching provider (mock → PDL) | Cache and credit counts are per provider, so mock results never block real lookups |
+| Contact looked up before with this provider | Served from cache. `not_found`, `low_confidence` and `incomplete` are retried after `NOT_FOUND_RETRY_DAYS` (90) |
+| Match below `MIN_CONFIDENCE` or missing `REQUIRED_FIELDS` | Stored as `low_confidence` / `incomplete` without profile data, for every provider alike |
+| Switching provider (mock → PDL, Apollo → PDL) | Cache and credit counts are per provider, so old results never block new lookups; set `REUSE_MATCHES_FROM_OTHER_PROVIDERS=true` to avoid paying again for people already matched |
 | Monthly credit cap reached | Remaining contacts are left for later; the run ends normally |
 | Provider rejects the input (400 / 422) | Recorded as `invalid_request`, cached, never charged or retried |
 | Rate limit (429), server error (5xx), timeout | Retried with back-off (honours `Retry-After`); if it still fails, recorded as `error` and retried next run |
@@ -175,10 +177,43 @@ Everything under `data/` is git-ignored.
 | Old and new city names (Bangalore / Bengaluru, Bombay / Mumbai) | Treated as the same city when scoring Apollo matches |
 | Corrupted state file | Clear error naming the file; the run does not start |
 
+### Provider independence
+
+The pipeline is built so that no provider is baked in. Switching, adding or dropping a provider touches only `enrichment/providers/`.
+
+| Design rule | What it means in practice |
+|---|---|
+| One interface | Every adapter implements `EnrichmentProvider.enrich(contact) -> EnrichmentResult` |
+| One output shape | Adapters map responses into `EnrichedProfile`; stored records look the same for every provider (`schema_version: 1`) |
+| One set of quality rules | Confidence is reported on a 0–10 scale; the pipeline (not the adapter) applies `MIN_CONFIDENCE` and `REQUIRED_FIELDS` |
+| No provider settings in core config | Keys follow `<PROVIDER>_API_KEY`; generic settings (`REQUIRED_FIELDS`, `MIN_CONFIDENCE`) are translated by each adapter if its API supports them |
+| Automatic discovery | Any module in `providers/` with a `PROVIDER_SPEC` is registered; no lists to edit |
+| Separate state per provider | Cache, credit counts and output folders are kept per provider, so switching never mixes data or budgets |
+| Guarded by tests | `tests/test_provider_contract.py` runs the same checks against every provider and fails if core code mentions a specific provider |
+
+```bash
+python -m enrichment --list-providers
+```
+
+**Switching providers** (e.g. Apollo.io → PDL):
+
+1. Add `PDL_API_KEY=...` to `.env` and set `ENRICHMENT_PROVIDER=pdl`.
+2. Optionally set `REUSE_MATCHES_FROM_OTHER_PROVIDERS=true`, so people the old provider already matched are not paid for again; their existing records are reused.
+3. Run with `--dry-run` to see how many lookups the switch will cost.
+
+**Adding a provider** (e.g. a new vendor called `acme`):
+
+1. Copy `enrichment/providers/_template.py` to `enrichment/providers/acme.py`.
+2. Fill in the API URL, the request and the mapping into `EnrichedProfile`; set `name = "acme"` and the `PROVIDER_SPEC`.
+3. Add `ACME_API_KEY=...` to `.env` and set `ENRICHMENT_PROVIDER=acme`.
+4. Add a `ProviderCase` with simulated responses in `tests/test_provider_contract.py` and run `python -m pytest`.
+
+No other file changes. If the new provider returns a field the others do not, add it to `EnrichedProfile` in `models.py` (one place) and map it in the adapter.
+
 ### Switching to a real provider
 
-1. Add the key to `.env`: `PDL_API_KEY=...` or `APOLLO_API_KEY=...`
-2. Set `ENRICHMENT_PROVIDER=pdl` (or `apollo`), or pass `--provider pdl`
+1. Add the key to `.env` as `<PROVIDER>_API_KEY`, e.g. `PDL_API_KEY=...` or `APOLLO_API_KEY=...`
+2. Set `ENRICHMENT_PROVIDER=pdl` (or `apollo`, or any name from `--list-providers`), or pass `--provider pdl`
 3. Keep `MONTHLY_CREDIT_CAP` low and run a pilot with `--keep-raw` on about 100 contacts
 4. Compare the stored raw responses with the field mapping in `providers/pdl.py` / `providers/apollo.py`, adjust if needed, then turn `KEEP_RAW` off
 
@@ -188,12 +223,13 @@ Until then the `mock` provider returns fake records from `enrichment/fixtures/mo
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `ENRICHMENT_PROVIDER` | `mock` | `mock`, `pdl` or `apollo` (any letter case) |
-| `PDL_API_KEY` / `APOLLO_API_KEY` | – | Provider API keys |
-| `MIN_CONFIDENCE` | `6` | Minimum match confidence (0–10) |
+| `ENRICHMENT_PROVIDER` | `mock` | Any provider from `--list-providers` (any letter case) |
+| `<PROVIDER>_API_KEY` | – | API key for that provider, e.g. `PDL_API_KEY`, `APOLLO_API_KEY` |
+| `MIN_CONFIDENCE` | `6` | Minimum match confidence (0–10), applied to every provider |
+| `REQUIRED_FIELDS` | `job_title` | Matches missing these fields are stored as `incomplete` (providers that support it, such as PDL, also skip them for free). Old name `PDL_REQUIRED_FIELDS` still works |
 | `MONTHLY_CREDIT_CAP` | `100` | Maximum paid lookups per provider per calendar month (UTC) |
-| `PDL_REQUIRED_FIELDS` | `job_title` | PDL returns "not found" (free) if these fields are missing |
-| `NOT_FOUND_RETRY_DAYS` | `90` | When to retry contacts that were not found |
+| `NOT_FOUND_RETRY_DAYS` | `90` | When to retry contacts that were `not_found`, `low_confidence` or `incomplete` |
+| `REUSE_MATCHES_FROM_OTHER_PROVIDERS` | `false` | When switching providers, reuse existing matches instead of paying again |
 | `KEEP_FIELDS` | all profile fields | Fields to store, e.g. `job_title,skills`; unknown names are rejected at start-up |
 | `KEEP_RAW` | `false` | Also store the full provider response (pilot only) |
 | `DEFAULT_COUNTRY_CODE` / `DEFAULT_COUNTRY` | `91` / `india` | Phone prefix for 10-digit numbers; country hint for PDL |
@@ -214,7 +250,7 @@ pip install -e ".[test]"
 python -m pytest
 ```
 
-The 82 tests run offline. They cover normalisation and CSV quirks, consent and age filtering, duplicates, caching and retry windows, credit caps per provider, and the PDL and Apollo adapters against simulated HTTP responses (matches, not found, rejected requests, auth and quota errors, rate limits with `Retry-After`, malformed responses and field mapping).
+The 112 tests run offline. They cover normalisation and CSV quirks, consent and age filtering, duplicates, caching and retry windows, credit caps per provider, and the PDL and Apollo adapters against simulated HTTP responses (matches, not found, rejected requests, auth and quota errors, rate limits with `Retry-After`, malformed responses and field mapping). Provider contract tests check that every provider behaves identically towards the pipeline, that a new provider plugs in without core changes, and that switching providers can reuse earlier matches.
 
 ## Security and data handling
 

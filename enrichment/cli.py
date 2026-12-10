@@ -10,11 +10,11 @@ from pydantic import ValidationError
 
 from utils.logger import configure_logging
 
-from .config import EnrichmentSettings, ProviderName
+from .config import EnrichmentSettings
 from .ingest import CsvFormatError, read_csv
 from .models import Contact
 from .pipeline import Pipeline
-from .providers import AuthError, get_provider
+from .providers import AuthError, available, get_provider
 from .report import build_pilot_report, format_report
 from .safeguards import StateFileError
 
@@ -24,7 +24,7 @@ EXIT_OK, EXIT_USAGE, EXIT_STOPPED = 0, 2, 3
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="python -m enrichment",
-        description="Enrich consented contacts with professional details (mock, PDL or Apollo.io).",
+        description="Enrich consented contacts with professional details using a pluggable data provider.",
     )
     src = p.add_argument_group("input (one person, or a CSV)")
     src.add_argument("--name")
@@ -36,7 +36,8 @@ def build_parser() -> argparse.ArgumentParser:
     src.add_argument("--csv", type=Path, help="CSV with columns name,email,phone,city,consent[,age|minor]")
 
     opt = p.add_argument_group("options")
-    opt.add_argument("--provider", choices=[x.value for x in ProviderName], help="override ENRICHMENT_PROVIDER")
+    opt.add_argument("--provider", help="override ENRICHMENT_PROVIDER (see --list-providers)")
+    opt.add_argument("--list-providers", action="store_true", help="show available providers and exit")
     opt.add_argument("--dry-run", action="store_true", help="show how many lookups would be charged; call nothing")
     opt.add_argument("--keep-raw", action="store_true", help="also store the full provider response (pilot only)")
     opt.add_argument("--monthly-fee", type=float, help="plan price, to estimate cost per useful record")
@@ -60,6 +61,11 @@ def main(argv: Sequence[str] | None = None, settings: EnrichmentSettings | None 
     args = parser.parse_args(argv)
     configure_logging(args.log_level)
 
+    if args.list_providers:
+        for name, spec in available().items():
+            print(f"{name:<10} {spec.summary}")
+        return EXIT_OK
+
     single = any((args.name, args.email, args.phone))
     if bool(args.csv) == single:
         parser.print_usage(sys.stderr)
@@ -76,7 +82,7 @@ def main(argv: Sequence[str] | None = None, settings: EnrichmentSettings | None 
         return EXIT_USAGE
     overrides = {}
     if args.provider:
-        overrides["ENRICHMENT_PROVIDER"] = ProviderName(args.provider)
+        overrides["ENRICHMENT_PROVIDER"] = args.provider.strip().lower()
     if args.keep_raw:
         overrides["KEEP_RAW"] = True
     if overrides:
@@ -101,6 +107,9 @@ def main(argv: Sequence[str] | None = None, settings: EnrichmentSettings | None 
         provider = get_provider(settings)
     except AuthError as exc:
         print(f"error: {exc}. Add the key to .env or use --provider mock.", file=sys.stderr)
+        return EXIT_USAGE
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
         return EXIT_USAGE
 
     try:

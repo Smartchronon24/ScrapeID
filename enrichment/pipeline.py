@@ -19,6 +19,7 @@ _COUNTERS = {
     EnrichmentStatus.MATCHED: "matched",
     EnrichmentStatus.NOT_FOUND: "not_found",
     EnrichmentStatus.LOW_CONFIDENCE: "low_confidence",
+    EnrichmentStatus.INCOMPLETE: "incomplete",
     EnrichmentStatus.INVALID_REQUEST: "invalid_request",
     EnrichmentStatus.ERROR: "errors",
 }
@@ -33,6 +34,8 @@ class RunReport(BaseModel):
     matched: int = 0
     not_found: int = 0
     low_confidence: int = 0
+    incomplete: int = 0
+    reused: int = 0
     invalid_request: int = 0
     errors: int = 0
     skipped_cap: int = 0
@@ -47,7 +50,7 @@ class RunReport(BaseModel):
     @property
     def lookups(self) -> int:
         """Contacts actually sent to the provider (rejected-before-sending ones are not counted)."""
-        return self.matched + self.not_found + self.low_confidence + self.errors
+        return self.matched + self.not_found + self.low_confidence + self.incomplete + self.errors
 
 
 class Pipeline:
@@ -107,6 +110,17 @@ class Pipeline:
                 self.audit.log("skipped_cached", key=key, provider=self.provider.name)
                 continue
 
+            if self.settings.REUSE_MATCHES_FROM_OTHER_PROVIDERS:
+                other = self.cache.lookup_match_from_other_provider(keys)
+                if other is not None:
+                    other_provider, entry = other
+                    report.reused += 1
+                    stored = self.store.load(other_provider, entry["id"])
+                    if stored is not None:
+                        report.cached_records.append(stored)
+                    self.audit.log("skipped_matched_by_other_provider", key=key, provider=other_provider)
+                    continue
+
             if report.stopped_reason:
                 report.skipped_cap += 1
                 continue
@@ -125,7 +139,7 @@ class Pipeline:
             if result is None:  # run stopped by an account-level error
                 report.skipped_cap += 1
                 continue
-            self._record(keys, contact, result, report)
+            self._record(keys, contact, self._apply_quality_rules(result), report)
 
         logger.info("run finished: %s", report.model_dump())
         return report
@@ -143,6 +157,21 @@ class Pipeline:
         except Exception as exc:  # a bug or unexpected response must not abort the whole run
             logger.exception("unexpected error from provider %s", self.provider.name)
             return EnrichmentResult(status=EnrichmentStatus.ERROR, error=f"unexpected: {type(exc).__name__}: {exc}")
+
+    def _apply_quality_rules(self, result: EnrichmentResult) -> EnrichmentResult:
+        """Apply MIN_CONFIDENCE and REQUIRED_FIELDS the same way for every provider."""
+        if result.status is not EnrichmentStatus.MATCHED:
+            return result
+        if result.confidence is not None and result.confidence < self.settings.MIN_CONFIDENCE:
+            return result.model_copy(update={"status": EnrichmentStatus.LOW_CONFIDENCE, "profile": None})
+        profile = result.profile
+        missing = [f for f in self.settings.REQUIRED_FIELDS if not profile or not getattr(profile, f)]
+        if missing:
+            return result.model_copy(
+                update={"status": EnrichmentStatus.INCOMPLETE, "profile": None,
+                        "error": f"missing required fields: {', '.join(missing)}"}
+            )
+        return result
 
     def _record(self, keys: list[str], contact: Contact, result: EnrichmentResult, report: RunReport) -> None:
         key = keys[0]

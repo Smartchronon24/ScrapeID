@@ -258,7 +258,7 @@ def test_keep_fields_accepts_comma_separated_and_rejects_typos(monkeypatch):
     monkeypatch.setenv("KEEP_FIELDS", "job_title, skills")
     monkeypatch.setenv("ENRICHMENT_PROVIDER", "PDL")
     s = EnrichmentSettings(_env_file=None)
-    assert s.KEEP_FIELDS == ["job_title", "skills"] and s.ENRICHMENT_PROVIDER.value == "pdl"
+    assert s.KEEP_FIELDS == ["job_title", "skills"] and s.ENRICHMENT_PROVIDER == "pdl"
     monkeypatch.setenv("KEEP_FIELDS", "job_title,skils")
     with pytest.raises(ValidationError, match="skils"):
         EnrichmentSettings(_env_file=None)

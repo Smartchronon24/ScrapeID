@@ -25,7 +25,18 @@ class QuotaExceeded(ProviderError):
 
 
 class EnrichmentProvider(ABC):
-    """Contract shared by mock, PDL and Apollo.io adapters."""
+    """The contract every provider adapter implements.
+
+    enrich() receives a normalised, consented contact and must return an EnrichmentResult:
+      - MATCHED with a provider-independent EnrichedProfile and confidence on a 0-10 scale
+        (None if the provider gives no score). The pipeline applies MIN_CONFIDENCE and
+        REQUIRED_FIELDS uniformly, so adapters do not need to filter results themselves.
+      - NOT_FOUND with credits_used=0 when the provider has no match (and does not charge).
+      - INVALID_REQUEST when the provider rejects the input (never retried).
+      - credits_used = what the provider actually charged for this call.
+    It raises AuthError / QuotaExceeded for account problems (stops the run) and
+    ProviderError for temporary failures (recorded as error, retried next run).
+    """
 
     name: str = "base"
 
@@ -35,6 +46,11 @@ class EnrichmentProvider(ABC):
 
     def close(self) -> None:  # pragma: no cover - default no-op
         """Release network resources."""
+
+
+def http_options(settings: Any, client: httpx.Client | None) -> dict[str, Any]:
+    """Standard HttpProvider keyword arguments taken from EnrichmentSettings."""
+    return {"client": client, "timeout": settings.HTTP_TIMEOUT_SECONDS, "max_retries": settings.HTTP_MAX_RETRIES}
 
 
 def invalid_request(provider: str, response: httpx.Response) -> EnrichmentResult:

@@ -4,7 +4,6 @@ import httpx
 import pytest
 
 from conftest import load_fixture
-from enrichment.config import ProviderName
 from enrichment.models import Contact, EnrichmentStatus
 from enrichment.providers import (
     ApolloProvider,
@@ -146,21 +145,24 @@ def test_apollo_no_person_is_not_found():
     assert result.status is EnrichmentStatus.NOT_FOUND and result.credits_used == 0
 
 
-def test_apollo_name_mismatch_is_low_confidence():
+def test_apollo_name_mismatch_gives_low_score():
     body = load_fixture("apollo_match.json")
     body["person"]["name"] = "Someone Else"
     body["person"]["city"] = "Mumbai"
-    p = ApolloProvider("ak", min_confidence=7, client=client_with(lambda r: httpx.Response(200, json=body)))
+    p = ApolloProvider("ak", client=client_with(lambda r: httpx.Response(200, json=body)))
     result = p.enrich(RAHUL)
-    assert result.status is EnrichmentStatus.LOW_CONFIDENCE and result.profile is None
+    # Adapters only report the score; the pipeline turns it into low_confidence (see test_provider_contract).
+    assert result.status is EnrichmentStatus.MATCHED and result.confidence < 6
 
 
 # ---------------------------------------------------------------- factory
 
 def test_factory_picks_provider(settings):
     assert isinstance(get_provider(settings), MockProvider)
-    pdl = settings.model_copy(update={"ENRICHMENT_PROVIDER": ProviderName.PDL, "PDL_API_KEY": "k"})
+    pdl = settings.model_copy(update={"ENRICHMENT_PROVIDER": "pdl", "PDL_API_KEY": "k"})
     assert isinstance(get_provider(pdl), PDLProvider)
-    apollo_no_key = settings.model_copy(update={"ENRICHMENT_PROVIDER": ProviderName.APOLLO})
+    apollo_no_key = settings.model_copy(update={"ENRICHMENT_PROVIDER": "apollo"})
     with pytest.raises(AuthError):
         get_provider(apollo_no_key)
+    with pytest.raises(ValueError, match="available"):
+        get_provider(settings.model_copy(update={"ENRICHMENT_PROVIDER": "nope"}))

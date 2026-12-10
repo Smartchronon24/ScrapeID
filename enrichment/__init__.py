@@ -1,7 +1,8 @@
 """Consent-based contact enrichment pipeline.
 
 Flow: input -> normalise -> consent check -> provider adapter -> minimise -> JSON + audit log.
-The provider (mock, PDL or Apollo.io) is the only component that varies.
+The provider adapter is the only component that varies; adapters are discovered automatically
+from enrichment/providers/ (see providers/_template.py).
 """
 
 from .config import EnrichmentSettings

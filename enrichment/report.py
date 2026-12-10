@@ -42,6 +42,7 @@ def format_report(summary: dict[str, Any]) -> str:
         f"  duplicates in input  {summary['duplicates']}",
         f"  skipped (no consent) {summary['no_consent']}",
         f"  skipped (cached)     {summary['cached']}",
+        f"  reused from other    {summary['reused']}",
     ]
     if summary.get("dry_run"):
         lines.append(f"  would be looked up   {summary['would_charge']}  (max credits)")
@@ -50,6 +51,7 @@ def format_report(summary: dict[str, Any]) -> str:
             f"  matched              {summary['matched']}",
             f"  not found            {summary['not_found']}",
             f"  low confidence       {summary['low_confidence']}",
+            f"  incomplete           {summary['incomplete']}",
             f"  rejected by provider {summary['invalid_request']}",
             f"  errors               {summary['errors']}",
             f"  credits used         {summary['credits_used']}",

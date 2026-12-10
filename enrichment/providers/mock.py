@@ -1,10 +1,18 @@
-"""Offline provider that returns fake records, for development until real access is approved."""
+"""Offline provider that returns fake records, for development until real access is approved.
+
+It behaves like a provider with a server-side confidence threshold (as PDL does): weak
+matches come back as not found and are not charged.
+"""
 
 import json
 from pathlib import Path
 
+import httpx
+
+from ..config import EnrichmentSettings
 from ..models import Contact, EnrichedProfile, EnrichmentResult, EnrichmentStatus
 from .base import EnrichmentProvider
+from .registry import ProviderSpec
 
 DEFAULT_FIXTURES = Path(__file__).resolve().parent.parent / "fixtures" / "mock_profiles.json"
 
@@ -38,3 +46,12 @@ class MockProvider(EnrichmentProvider):
             credits_used=1,
             raw=entry,
         )
+
+
+def _build(settings: EnrichmentSettings, client: httpx.Client | None) -> MockProvider:
+    return MockProvider(min_confidence=settings.MIN_CONFIDENCE)
+
+
+PROVIDER_SPEC = ProviderSpec(
+    name="mock", build=_build, summary="Offline fake data for development (no key, no cost)", requires_api_key=False
+)

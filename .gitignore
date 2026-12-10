@@ -9,14 +9,25 @@
 secrets/
 credentials*.json
 
+# API keys for any provider, if ever kept outside .env
+*_api_key*
+*.apikey
+
 # Browser session state (contains login cookies)
 .auth/*
 !.auth/.gitkeep
 
 # ---------------------------------------------------------------
-# Personal / scraped data (never commit)
+# Personal / scraped / enriched data (never commit)
 # ---------------------------------------------------------------
 data/
+# Enrichment output, state and pilot reports if pointed outside data/
+enriched/
+state/
+reports/
+pilot*.json
+audit*.jsonl
+*.tmp
 *.db
 *.sqlite
 *.sqlite3
