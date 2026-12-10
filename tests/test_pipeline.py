@@ -25,7 +25,7 @@ def test_end_to_end_writes_minimised_json(settings):
     report = Pipeline(MockProvider(), settings).run([ASHA, UNKNOWN])
 
     assert (report.matched, report.not_found, report.credits_used) == (1, 1, 1)
-    files = sorted(settings.ENRICHMENT_OUTPUT_DIR.glob("*.json"))
+    files = sorted((settings.ENRICHMENT_OUTPUT_DIR / "mock").glob("*.json"))
     assert len(files) == 2
     record = json.loads(next(f for f in files if "matched" in f.read_text()).read_text())
     assert record["data"]["job_title"] == "Data Analyst"
@@ -71,7 +71,7 @@ def test_credit_cap_stops_the_run(settings):
 
 def test_credit_cap_is_per_month(settings, tmp_path):
     month = {"now": datetime(2026, 12, 15, tzinfo=timezone.utc)}
-    ledger = CreditLedger(tmp_path / "credits.json", cap=1, now=lambda: month["now"])
+    ledger = CreditLedger(tmp_path / "credits.json", cap=1, provider="pdl", now=lambda: month["now"])
     ledger.add(1)
     assert not ledger.can_spend()
     month["now"] = datetime(2027, 1, 2, tzinfo=timezone.utc)
@@ -96,7 +96,7 @@ def test_provider_errors_are_not_cached_so_they_retry(settings):
                         max_retries=0)
     report = Pipeline(flaky, settings).run([ASHA])
     assert report.errors == 1 and report.credits_used == 0
-    assert not LookupCache(settings.ENRICHMENT_STATE_DIR / "cache.json").has(report.records[0].id)
+    assert not LookupCache(settings.ENRICHMENT_STATE_DIR / "cache.json", "pdl").has(report.records[0].id)
 
 
 def test_quota_error_stops_remaining_contacts(settings):

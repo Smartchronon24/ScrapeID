@@ -3,14 +3,17 @@
 import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable
+from typing import Any
 
 import httpx
 
-from ..models import Contact, EnrichmentResult
+from ..models import Contact, EnrichmentResult, EnrichmentStatus
+
+MAX_BACKOFF_SECONDS = 60
 
 
 class ProviderError(RuntimeError):
-    """A provider call failed in a way that should not be retried for this contact."""
+    """A temporary provider failure. The contact is recorded as an error and retried next run."""
 
 
 class AuthError(ProviderError):
@@ -34,8 +37,17 @@ class EnrichmentProvider(ABC):
         """Release network resources."""
 
 
+def invalid_request(provider: str, response: httpx.Response) -> EnrichmentResult:
+    """400 / 422: the provider rejected this input. Not charged and not retried."""
+    return EnrichmentResult(
+        status=EnrichmentStatus.INVALID_REQUEST,
+        credits_used=0,
+        error=f"{provider}: request rejected ({response.status_code}): {response.text[:200]}",
+    )
+
+
 class HttpProvider(EnrichmentProvider):
-    """Base for providers that call a JSON HTTP API, with retries on 429 / 5xx."""
+    """Base for providers that call a JSON HTTP API, with retries on network errors, 429 and 5xx."""
 
     def __init__(
         self,
@@ -46,17 +58,26 @@ class HttpProvider(EnrichmentProvider):
         max_retries: int = 2,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
-        if not api_key:
+        if not api_key or not api_key.strip():
             raise AuthError(f"{self.name}: API key is not configured")
-        self._api_key = api_key
+        self._api_key = api_key.strip()
         self._client = client or httpx.Client(timeout=timeout)
         self._owns_client = client is None
         self._max_retries = max_retries
         self._sleep = sleep
 
+    @staticmethod
+    def _retry_delay(response: httpx.Response | None, attempt: int) -> float:
+        if response is not None:
+            header = response.headers.get("Retry-After", "")
+            if header.strip().isdigit():
+                return min(float(header), MAX_BACKOFF_SECONDS)
+        return float(min(2**attempt, MAX_BACKOFF_SECONDS))
+
     def _send(self, request: Callable[[], httpx.Response]) -> httpx.Response:
         attempt = 0
         while True:
+            response: httpx.Response | None = None
             try:
                 response = request()
             except httpx.HTTPError as exc:
@@ -66,15 +87,26 @@ class HttpProvider(EnrichmentProvider):
                 if response.status_code != 429 and response.status_code < 500:
                     return response
                 if attempt >= self._max_retries:
-                    return response
+                    if response.status_code == 429:
+                        raise ProviderError(f"{self.name}: rate limited (429) after {attempt + 1} attempts")
+                    raise ProviderError(f"{self.name}: server error ({response.status_code})")
             attempt += 1
-            self._sleep(min(2**attempt, 30))
+            self._sleep(self._retry_delay(response, attempt))
 
     def _raise_for_account_errors(self, response: httpx.Response) -> None:
         if response.status_code in (401, 403):
-            raise AuthError(f"{self.name}: authentication failed ({response.status_code})")
+            raise AuthError(f"{self.name}: authentication failed ({response.status_code}); check the API key and plan")
         if response.status_code == 402:
             raise QuotaExceeded(f"{self.name}: account is out of credits (402)")
+
+    def _json(self, response: httpx.Response) -> dict[str, Any]:
+        try:
+            body = response.json()
+        except ValueError as exc:
+            raise ProviderError(f"{self.name}: response was not valid JSON") from exc
+        if not isinstance(body, dict):
+            raise ProviderError(f"{self.name}: unexpected response shape")
+        return body
 
     def close(self) -> None:
         if self._owns_client:

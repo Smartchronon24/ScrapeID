@@ -31,6 +31,7 @@ def get_provider(settings: EnrichmentSettings, client: httpx.Client | None = Non
                 settings.PDL_API_KEY,
                 min_confidence=settings.MIN_CONFIDENCE,
                 required=settings.PDL_REQUIRED_FIELDS,
+                country=settings.DEFAULT_COUNTRY or None,
                 **common,
             )
         case ProviderName.APOLLO:

@@ -6,14 +6,17 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from pydantic import ValidationError
+
 from utils.logger import configure_logging
 
 from .config import EnrichmentSettings, ProviderName
-from .ingest import read_csv
+from .ingest import CsvFormatError, read_csv
 from .models import Contact
 from .pipeline import Pipeline
 from .providers import AuthError, get_provider
 from .report import build_pilot_report, format_report
+from .safeguards import StateFileError
 
 EXIT_OK, EXIT_USAGE, EXIT_STOPPED = 0, 2, 3
 
@@ -42,7 +45,17 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def _utf8_console() -> None:
+    """Names in Indian scripts must not crash output on a Windows console or redirected file."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8")
+        except (AttributeError, ValueError):
+            pass
+
+
 def main(argv: Sequence[str] | None = None, settings: EnrichmentSettings | None = None) -> int:
+    _utf8_console()
     parser = build_parser()
     args = parser.parse_args(argv)
     configure_logging(args.log_level)
@@ -56,7 +69,11 @@ def main(argv: Sequence[str] | None = None, settings: EnrichmentSettings | None 
         print("error: confirm the person agreed to marketing use with --consent", file=sys.stderr)
         return EXIT_USAGE
 
-    settings = settings or EnrichmentSettings()
+    try:
+        settings = settings or EnrichmentSettings()
+    except ValidationError as exc:
+        print(f"error: invalid setting in .env or environment:\n{exc}", file=sys.stderr)
+        return EXIT_USAGE
     overrides = {}
     if args.provider:
         overrides["ENRICHMENT_PROVIDER"] = ProviderName(args.provider)
@@ -69,7 +86,11 @@ def main(argv: Sequence[str] | None = None, settings: EnrichmentSettings | None 
         if not args.csv.exists():
             print(f"error: file not found: {args.csv}", file=sys.stderr)
             return EXIT_USAGE
-        contacts = list(read_csv(args.csv))
+        try:
+            contacts = read_csv(args.csv)
+        except CsvFormatError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return EXIT_USAGE
     else:
         contacts = [
             Contact(name=args.name, email=args.email, phone=args.phone, city=args.city,
@@ -84,6 +105,9 @@ def main(argv: Sequence[str] | None = None, settings: EnrichmentSettings | None 
 
     try:
         report = Pipeline(provider, settings).run(contacts, dry_run=args.dry_run)
+    except StateFileError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_USAGE
     finally:
         provider.close()
 
@@ -97,4 +121,4 @@ def main(argv: Sequence[str] | None = None, settings: EnrichmentSettings | None 
     if args.report_json:
         args.report_json.parent.mkdir(parents=True, exist_ok=True)
         args.report_json.write_text(json.dumps(summary, indent=2), encoding="utf-8")
-    return EXIT_STOPPED if report.stopped_reason and not report.stopped_reason.startswith("monthly") else EXIT_OK
+    return EXIT_STOPPED if report.stop_kind == "account" else EXIT_OK

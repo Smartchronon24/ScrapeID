@@ -7,3 +7,5 @@ Weak Match,weak.match@example.com,,Pune,yes,22
 Young Learner,young@example.com,,Hyderabad,yes,16
 Did Not Agree,noconsent@example.com,,Mumbai,no,35
 Bad Data,not-an-email,123,Kolkata,yes,30
+Asha Duplicate,ASHA.VERMA@example.com,,Chennai,yes,25
+Excel Phone,,9.80000E+09,Delhi,yes,29

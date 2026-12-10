@@ -39,6 +39,7 @@ def format_report(summary: dict[str, Any]) -> str:
         "Enrichment run" + (" (dry run)" if summary.get("dry_run") else ""),
         f"  contacts read        {summary['total']}",
         f"  invalid              {summary['invalid']}",
+        f"  duplicates in input  {summary['duplicates']}",
         f"  skipped (no consent) {summary['no_consent']}",
         f"  skipped (cached)     {summary['cached']}",
     ]
@@ -49,6 +50,7 @@ def format_report(summary: dict[str, Any]) -> str:
             f"  matched              {summary['matched']}",
             f"  not found            {summary['not_found']}",
             f"  low confidence       {summary['low_confidence']}",
+            f"  rejected by provider {summary['invalid_request']}",
             f"  errors               {summary['errors']}",
             f"  credits used         {summary['credits_used']}",
             f"  match rate           {summary['match_rate']:.0%}",

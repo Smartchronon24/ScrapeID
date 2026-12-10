@@ -63,7 +63,8 @@ def test_pdl_match_maps_fields_and_sends_safeguard_params():
     assert seen["params"]["required"] == "job_title"
     assert seen["params"]["email"] == "asha.verma@example.com"
     assert seen["params"]["phone"] == "+919800000001"
-    assert seen["params"]["location"] == "Chennai"
+    assert seen["params"]["locality"] == "Chennai"
+    assert seen["params"]["country"] == "india"
 
     assert result.status is EnrichmentStatus.MATCHED
     assert result.confidence == 8 and result.credits_used == 1

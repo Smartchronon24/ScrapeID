@@ -31,7 +31,8 @@ class EnrichmentStatus(str, Enum):
     MATCHED = "matched"
     NOT_FOUND = "not_found"
     LOW_CONFIDENCE = "low_confidence"
-    ERROR = "error"
+    INVALID_REQUEST = "invalid_request"  # provider rejected the input; not retried, no charge
+    ERROR = "error"  # temporary failure; retried on the next run
 
 
 class EnrichedProfile(BaseModel):
